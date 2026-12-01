@@ -1,4 +1,8 @@
-const { Pool } = require('pg');
+const { Pool, types } = require('pg');
+
+// Parse PostgreSQL BIGINT (OID 20) & NUMERIC (OID 1700) directly into JS Number
+types.setTypeParser(20, (val) => (val === null ? null : Number(val)));
+types.setTypeParser(1700, (val) => (val === null ? null : Number(val)));
 
 const pool = new Pool({
   host: process.env.DB_HOST || 'localhost',

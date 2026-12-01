@@ -5,13 +5,13 @@ import sys
 import time
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from capture.db import get_connection
+from capture.config import get_sync_db_connection
 from capture.main import get_active_tickers, run_broksum_backfill, run_broksum_daily
 
 
 def fetch_and_claim_job():
     """Atomically fetch the oldest PENDING job from staging.job_queue using FOR UPDATE SKIP LOCKED."""
-    conn = get_connection()
+    conn = get_sync_db_connection()
     cur = conn.cursor()
     try:
         cur.execute(
@@ -77,7 +77,7 @@ def fetch_and_claim_job():
 
 def update_job_progress(job_id: int, processed: int, total: int, success: int, skipped: int, failed: int):
     """Update progress metrics in staging.job_queue."""
-    conn = get_connection()
+    conn = get_sync_db_connection()
     cur = conn.cursor()
     try:
         cur.execute(
@@ -103,7 +103,7 @@ def update_job_progress(job_id: int, processed: int, total: int, success: int, s
 
 def finalize_job(job_id: int, status: str, summary: dict = None, error_message: str = None):
     """Mark the job as COMPLETED or FAILED."""
-    conn = get_connection()
+    conn = get_sync_db_connection()
     cur = conn.cursor()
     try:
         summary = summary or {}

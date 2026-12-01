@@ -1,0 +1,31 @@
+{
+  "message": "Successfully retrieved orderbook data",
+  "data": {
+    "lastprice": 5525,
+    "previous": 5500,
+    "bid": [
+      { "price": "5525", "volume": "2538700", "que_num": "108" },
+      { "price": "5500", "volume": "8019000", "que_num": "1975" },
+      { "price": "5475", "volume": "5150800", "que_num": "532" },
+      { "price": "5450", "volume": "4054600", "que_num": "500" },
+      { "price": "5425", "volume": "3761600", "que_num": "327" },
+      { "price": "5400", "volume": "5894900", "que_num": "707" },
+      { "price": "5375", "volume": "692700", "que_num": "160" },
+      { "price": "5350", "volume": "833000", "que_num": "202" },
+      { "price": "5325", "volume": "982200", "que_num": "112" },
+      { "price": "5300", "volume": "1694400", "que_num": "327" }
+    ],
+    "offer": [
+      { "price": "5550", "volume": "2434200", "que_num": "209" },
+      { "price": "5575", "volume": "2747300", "que_num": "223" },
+      { "price": "5600", "volume": "5140600", "que_num": "672" },
+      { "price": "5625", "volume": "5175700", "que_num": "719" },
+      { "price": "5650", "volume": "7537400", "que_num": "1432" },
+      { "price": "5675", "volume": "6407200", "que_num": "554" },
+      { "price": "5700", "volume": "6335600", "que_num": "1190" },
+      { "price": "5725", "volume": "2144700", "que_num": "320" },
+      { "price": "5750", "volume": "4317100", "que_num": "547" },
+      { "price": "5775", "volume": "2909100", "que_num": "255" }
+    ]
+  }
+}

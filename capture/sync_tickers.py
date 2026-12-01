@@ -89,20 +89,32 @@ def load_local_csv_tickers(csv_path: str = DEFAULT_LOCAL_CSV) -> list[tuple[str,
     return rows
 
 
-def upsert_ref_tickers(rows: list[tuple[str, str]]) -> int:
+def upsert_ref_tickers(rows: list[tuple[str, str]], reactivate: bool = False) -> int:
     conn = get_db_connection()
     cur = conn.cursor()
     try:
+        if reactivate:
+            sql = """
+                INSERT INTO staging.ref_ticker (ticker, company_name, is_active, updated_at)
+                VALUES %s
+                ON CONFLICT (ticker) DO UPDATE
+                  SET company_name = EXCLUDED.company_name,
+                      is_active = TRUE,
+                      deactivated_at = NULL,
+                      deactivated_reason = NULL,
+                      updated_at = NOW();
+            """
+        else:
+            sql = """
+                INSERT INTO staging.ref_ticker (ticker, company_name, is_active, updated_at)
+                VALUES %s
+                ON CONFLICT (ticker) DO UPDATE
+                  SET company_name = EXCLUDED.company_name,
+                      updated_at = NOW();
+            """
         execute_values(
             cur,
-            """
-            INSERT INTO staging.ref_ticker (ticker, company_name, is_active, updated_at)
-            VALUES %s
-            ON CONFLICT (ticker) DO UPDATE
-              SET company_name = EXCLUDED.company_name,
-                  is_active = TRUE,
-                  updated_at = NOW();
-            """,
+            sql,
             rows,
             template="(%s, %s, TRUE, NOW())",
             page_size=500,
@@ -114,7 +126,12 @@ def upsert_ref_tickers(rows: list[tuple[str, str]]) -> int:
         conn.close()
 
 
-def sync_tickers(source: str = "auto", csv_path: str | None = None, url: str = DEFAULT_REMOTE_CSV_URL) -> int:
+def sync_tickers(
+    source: str = "auto",
+    csv_path: str | None = None,
+    url: str = DEFAULT_REMOTE_CSV_URL,
+    reactivate: bool = False,
+) -> int:
     target_csv = csv_path or DEFAULT_LOCAL_CSV
     rows: list[tuple[str, str]] = []
 
@@ -129,8 +146,9 @@ def sync_tickers(source: str = "auto", csv_path: str | None = None, url: str = D
             print(f"[TICKERS] Remote fetch failed ({e}); falling back to local CSV...")
             rows = load_local_csv_tickers(target_csv)
 
-    count = upsert_ref_tickers(rows)
-    print(f"[TICKERS] Synced {count} active IDX tickers into staging.ref_ticker.")
+    count = upsert_ref_tickers(rows, reactivate=reactivate)
+    mode_note = "re-activated existing rows" if reactivate else "preserved existing is_active flags"
+    print(f"[TICKERS] Synced {count} IDX tickers into staging.ref_ticker ({mode_note}).")
     return count
 
 
@@ -144,10 +162,20 @@ def main() -> None:
     )
     parser.add_argument("--csv", default=None, help="Path to local CSV fallback file")
     parser.add_argument("--url", default=DEFAULT_REMOTE_CSV_URL, help="Remote CSV endpoint URL")
+    parser.add_argument(
+        "--reactivate",
+        action="store_true",
+        help="Explicitly re-activate deactivated tickers by setting is_active=TRUE",
+    )
     args = parser.parse_args()
 
     try:
-        sync_tickers(source=args.source, csv_path=args.csv, url=args.url)
+        sync_tickers(
+            source=args.source,
+            csv_path=args.csv,
+            url=args.url,
+            reactivate=args.reactivate,
+        )
     except Exception as e:
         print(f"[ERROR] Failed to sync tickers: {e}")
         sys.exit(1)

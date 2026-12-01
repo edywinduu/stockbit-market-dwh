@@ -21,8 +21,8 @@
   };
 %>
 
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h2 class="mb-0">Broker Summary (Staging)</h2>
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <h2 class="mb-0">Broker Summary</h2>
   <span class="badge bg-light text-dark border">Maks. 300 baris terbaru ditampilkan</span>
 </div>
 
@@ -41,7 +41,7 @@
   </div>
 </form>
 
-<!-- Kartu Ringkasan Data Staging -->
+<!-- 4 Kartu Ringkasan -->
 <div class="row g-3 mb-4">
   <div class="col-md-3 col-sm-6">
     <div class="card shadow-sm border-0 h-100">
@@ -74,12 +74,9 @@
   <div class="col-md-3 col-sm-6">
     <div class="card shadow-sm border-0 h-100">
       <div class="card-body">
-        <div class="text-muted small mb-1">Status Diproses (ETL)</div>
-        <div class="fw-bold mt-1">
-          <span class="text-success">Sudah: <%= fmtInt(summary.processed_count) %></span>
-          <span class="text-muted mx-1">|</span>
-          <span class="text-warning">Belum: <%= fmtInt(summary.unprocessed_count) %></span>
-        </div>
+        <div class="text-muted small mb-1">Capture Terakhir</div>
+        <h6 class="fw-bold mb-0 mt-1"><%= summary.last_captured_at ? summary.last_captured_at + ' WIB' : '-' %></h6>
+        <small class="text-muted">Total Broker Unik: <%= fmtInt(summary.unique_brokers) %></small>
       </div>
     </div>
   </div>
@@ -104,8 +101,8 @@
             <th class="text-end">Sell Avg</th>
             <th class="text-end">Net Lot</th>
             <th class="text-end">Net Val</th>
+            <th class="text-end">Freq</th>
             <th>Waktu Capture (WIB)</th>
-            <th>Diproses</th>
           </tr>
         </thead>
         <tbody>
@@ -114,27 +111,21 @@
             const netValClass = r.net_val > 0 ? 'text-success fw-semibold' : (r.net_val < 0 ? 'text-danger fw-semibold' : 'text-muted');
           %>
             <tr>
-              <td data-order="<%= r.trade_date %>"><%= r.trade_date %></td>
+              <td class="text-nowrap" data-order="<%= r.trade_date %>"><%= r.trade_date %></td>
               <td><strong><%= r.ticker %></strong></td>
               <td title="<%= r.broker_name || r.broker_code %>"><strong><%= r.broker_code %></strong></td>
               <td><span class="badge <%= brokerBadgeClass(r.broker_type) %>"><%= r.broker_type %></span></td>
               <td><span class="badge bg-light text-dark border"><%= r.market_board %></span></td>
-              <td class="text-end" data-order="<%= r.buy_lot %>"><%= fmtInt(r.buy_lot) %></td>
-              <td class="text-end" data-order="<%= r.buy_val %>"><%= fmtInt(r.buy_val) %></td>
-              <td class="text-end" data-order="<%= r.buy_avg %>"><%= fmtAvg(r.buy_avg) %></td>
-              <td class="text-end" data-order="<%= r.sell_lot %>"><%= fmtInt(r.sell_lot) %></td>
-              <td class="text-end" data-order="<%= r.sell_val %>"><%= fmtInt(r.sell_val) %></td>
-              <td class="text-end" data-order="<%= r.sell_avg %>"><%= fmtAvg(r.sell_avg) %></td>
-              <td class="text-end <%= netLotClass %>" data-order="<%= r.net_lot %>"><%= fmtSignedInt(r.net_lot) %></td>
-              <td class="text-end <%= netValClass %>" data-order="<%= r.net_val %>"><%= fmtSignedInt(r.net_val) %></td>
+              <td class="text-end text-nowrap" data-order="<%= r.buy_lot %>"><%= fmtInt(r.buy_lot) %></td>
+              <td class="text-end text-nowrap" data-order="<%= r.buy_val %>"><%= fmtInt(r.buy_val) %></td>
+              <td class="text-end text-nowrap" data-order="<%= r.buy_avg %>"><%= fmtAvg(r.buy_avg) %></td>
+              <td class="text-end text-nowrap" data-order="<%= r.sell_lot %>"><%= fmtInt(r.sell_lot) %></td>
+              <td class="text-end text-nowrap" data-order="<%= r.sell_val %>"><%= fmtInt(r.sell_val) %></td>
+              <td class="text-end text-nowrap" data-order="<%= r.sell_avg %>"><%= fmtAvg(r.sell_avg) %></td>
+              <td class="text-end text-nowrap <%= netLotClass %>" data-order="<%= r.net_lot %>"><%= fmtSignedInt(r.net_lot) %></td>
+              <td class="text-end text-nowrap <%= netValClass %>" data-order="<%= r.net_val %>"><%= fmtSignedInt(r.net_val) %></td>
+              <td class="text-end text-nowrap" data-order="<%= r.freq %>"><%= fmtInt(r.freq) %></td>
               <td class="small text-nowrap" data-order="<%= r.captured_at_sort || '' %>"><%= r.captured_at || '-' %></td>
-              <td>
-                <% if (r.processed) { %>
-                  <span class="badge bg-success">Ya</span>
-                <% } else { %>
-                  <span class="badge bg-secondary">Belum</span>
-                <% } %>
-              </td>
             </tr>
           <% }) %>
         </tbody>

@@ -20,6 +20,7 @@ services:
       - ./database/schema/02_broksum_pipeline.sql:/docker-entrypoint-initdb.d/05_broksum_pipeline.sql
       - ./database/schema/03_job_queue.sql:/docker-entrypoint-initdb.d/06_job_queue.sql
       - ./database/schema/04_broksum_enrichment.sql:/docker-entrypoint-initdb.d/07_broksum_enrichment.sql
+      - ./database/schema/05_direct_capture.sql:/docker-entrypoint-initdb.d/08_direct_capture.sql
     networks:
       - dwh_network
 
@@ -42,6 +43,8 @@ services:
       - DB_USER=${DB_USER:-postgres}
       - DB_PASS=${DB_PASS:-postgres}
       - STOCKBIT_TOKEN=${STOCKBIT_TOKEN}
+      - SCHEDULER_ENABLED=${SCHEDULER_ENABLED:-false}
+      - ORDERBOOK_SCHEDULER_ENABLED=${ORDERBOOK_SCHEDULER_ENABLED:-false}
     depends_on:
       - db
     volumes:
@@ -74,7 +77,6 @@ services:
     volumes:
       - ./web:/app
       - /app/node_modules
-      - ./database/etl:/app/database/etl
     networks:
       - dwh_network
 

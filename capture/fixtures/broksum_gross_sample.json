@@ -1,0 +1,67 @@
+{
+  "message": "Successfully retrieved market detector data",
+  "data": {
+    "broker_summary": {
+      "brokers_buy": [
+        {
+          "netbs_broker_code": "AK",
+          "type": "Asing",
+          "blot": "12500",
+          "bval": "10625000000",
+          "netbs_buy_avg_price": "8500.00",
+          "freq": "420"
+        },
+        {
+          "netbs_broker_code": "YP",
+          "type": "Asing",
+          "blot": "8000",
+          "bval": "6804000000",
+          "netbs_buy_avg_price": "8505.50",
+          "freq": "310"
+        },
+        {
+          "netbs_broker_code": "XL",
+          "type": "Lokal",
+          "blot": "3200",
+          "bval": "2720000000",
+          "netbs_buy_avg_price": "8500",
+          "freq": "195"
+        },
+        {
+          "netbs_broker_code": "CC",
+          "type": "Pemerintah",
+          "blot": "4500",
+          "bval": "3825000000",
+          "netbs_buy_avg_price": "8500",
+          "freq": "140"
+        }
+      ],
+      "brokers_sell": [
+        {
+          "netbs_broker_code": "AK",
+          "type": "Asing",
+          "slot": "-4500",
+          "sval": "-3829500000",
+          "netbs_sell_avg_price": "8510.00",
+          "freq": "180"
+        },
+        {
+          "netbs_broker_code": "BK",
+          "type": "Asing",
+          "slot": "-15000",
+          "sval": "-12750000000",
+          "netbs_sell_avg_price": "8500.00",
+          "freq": "275"
+        },
+        {
+          "netbs_broker_code": "PD",
+          "type": "Lokal",
+          "slot": "-6000",
+          "sval": "-5097000000",
+          "netbs_sell_avg_price": "8495.25",
+          "freq": "210"
+        }
+      ]
+    }
+  }
+}

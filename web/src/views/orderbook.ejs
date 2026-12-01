@@ -21,7 +21,7 @@
 %>
 
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-  <h2 class="mb-0">Order Book (Staging)</h2>
+  <h2 class="mb-0">Order Book</h2>
   <div class="d-flex gap-2">
     <span class="badge bg-light text-dark border">1 Lot = 100 Lembar</span>
     <span class="badge bg-light text-dark border">Maks. 300 baris terbaru ditampilkan</span>
@@ -43,7 +43,7 @@
   </div>
 </form>
 
-<!-- Kartu Ringkasan Data Staging -->
+<!-- 4 Kartu Ringkasan -->
 <div class="row g-3 mb-4">
   <div class="col-md-3 col-sm-6">
     <div class="card shadow-sm border-0 h-100">
@@ -76,11 +76,11 @@
   <div class="col-md-3 col-sm-6">
     <div class="card shadow-sm border-0 h-100">
       <div class="card-body">
-        <div class="text-muted small mb-1">Status Diproses (ETL)</div>
+        <div class="text-muted small mb-1">Total Bid vs Offer (lot)</div>
         <div class="fw-bold mt-1">
-          <span class="text-success">Sudah: <%= fmtInt(summary.processed_count) %></span>
+          <span class="text-success">Bid: <%= fmtInt(summary.latest_bid_lot) %></span>
           <span class="text-muted mx-1">|</span>
-          <span class="text-warning">Belum: <%= fmtInt(summary.unprocessed_count) %></span>
+          <span class="text-danger">Offer: <%= fmtInt(summary.latest_ask_lot) %></span>
         </div>
       </div>
     </div>
@@ -88,13 +88,18 @@
 </div>
 
 <% if (showDepthStrip) { %>
-  <!-- Ringkasan Depth Snapshot Terakhir (Emiten Tunggal) -->
   <div class="card shadow-sm border-0 mb-4 bg-white">
     <div class="card-body py-3">
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
         <div>
           <span class="text-muted small d-block">Depth Snapshot Terakhir</span>
           <strong class="fs-5"><%= depth.snap_ticker %></strong>
+          <% if (depth.last_price) { %>
+            <small class="text-muted ms-2">Last: <b>Rp <%= fmtInt(depth.last_price) %></b></small>
+          <% } %>
+          <% if (depth.prev_close) { %>
+            <small class="text-muted ms-1">(Prev: Rp <%= fmtInt(depth.prev_close) %>)</small>
+          <% } %>
         </div>
         <div>
           <span class="text-muted small d-block">Best Bid / Best Offer</span>
@@ -141,7 +146,6 @@
             <th class="text-end">Lot</th>
             <th class="text-end">Nilai (Rp)</th>
             <th class="text-end">Freq</th>
-            <th>Diproses</th>
           </tr>
         </thead>
         <tbody>
@@ -158,16 +162,9 @@
               </td>
               <td class="text-center" data-order="<%= r.level %>"><%= r.level %></td>
               <td class="text-end text-nowrap" data-order="<%= r.price %>"><%= fmtInt(r.price) %></td>
-              <td class="text-end text-nowrap" data-order="<%= r.lot %>" title="<%= fmtInt(r.volume_shares) %> lembar (1 lot = 100 lembar)"><%= fmtInt(r.lot) %></td>
+              <td class="text-end text-nowrap" data-order="<%= r.lot %>" title="<%= fmtInt(r.lot * 100) %> lembar (1 lot = 100 lembar)"><%= fmtInt(r.lot) %></td>
               <td class="text-end text-nowrap" data-order="<%= r.est_value %>"><%= fmtInt(r.est_value) %></td>
               <td class="text-end text-nowrap" data-order="<%= r.freq %>"><%= fmtInt(r.freq) %></td>
-              <td>
-                <% if (r.processed) { %>
-                  <span class="badge bg-success">Ya</span>
-                <% } else { %>
-                  <span class="badge bg-secondary">Belum</span>
-                <% } %>
-              </td>
             </tr>
           <% }) %>
         </tbody>
