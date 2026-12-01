@@ -95,7 +95,12 @@ def upsert_auth_header(provider: str, auth_header: str) -> None:
         conn.close()
 
 
-def sync_stockbit_session(interactive: bool = False, profile_dir: str | None = None, ticker: str = "BBCA") -> str | None:
+def sync_stockbit_session(
+    interactive: bool = False,
+    profile_dir: str | None = None,
+    ticker: str = "BBCA",
+    reset: bool = False,
+) -> str | None:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
@@ -131,12 +136,14 @@ def sync_stockbit_session(interactive: bool = False, profile_dir: str | None = N
     def on_request(request) -> None:
         if captured_auth["header"]:
             return
-        # Hanya tangkap dari request API ke exodus.stockbit.com
-        if "exodus.stockbit.com" in request.url:
+        # Jika masih di halaman login pada mode interaktif, jangan buru-buru tangkap token
+        # Biarkan proses submit login selesai sepenuhnya
+        url = request.url.lower()
+        if "stockbit.com" in url:
             headers = request.headers
             auth_val = headers.get("authorization") or headers.get("Authorization")
             if auth_val and "bearer " in auth_val.lower():
-                check_candidate(auth_val, source=f"Request ke {request.url[:50]}")
+                check_candidate(auth_val, source=f"Request ke {request.url[:60]}")
 
     target_url = "https://stockbit.com/login" if interactive else f"https://stockbit.com/symbol/{ticker}"
     wait_timeout_sec = 300 if interactive else 20
@@ -152,6 +159,10 @@ def sync_stockbit_session(interactive: bool = False, profile_dir: str | None = N
             args=["--disable-blink-features=AutomationControlled"],
         )
         try:
+            if reset:
+                print("[SYNC] Membersihkan cookies sesi lama...")
+                context.clear_cookies()
+
             page = context.pages[0] if context.pages else context.new_page()
             context.on("request", on_request)
             page.on("request", on_request)
@@ -162,9 +173,10 @@ def sync_stockbit_session(interactive: bool = False, profile_dir: str | None = N
                 print("=" * 70)
                 print("PANDUAN LOGIN INTERAKTIF:")
                 print("1. Jendela browser Stockbit sekarang terbuka di layar Anda.")
-                print("2. Silakan ketik username & password (dan OTP/2FA jika ada).")
-                print("3. Klik Login sampai Anda MASUK ke halaman Stockbit.")
-                print("4. Jendela browser TIDAK AKAN MENUTUP sampai Anda berhasil login.")
+                print("2. Silakan ketik username & password (dan OTP/2FA jika diminta).")
+                print("3. Browser TIDAK AKAN MENUTUP selama Anda masih di halaman login.")
+                print("4. Setelah Anda berhasil masuk ke dalam akun, browser akan menyimpan")
+                print("   sesi selama 3 detik lalu otomatis tertutup.")
                 print("=" * 70)
 
             deadline = time.time() + wait_timeout_sec
@@ -172,39 +184,67 @@ def sync_stockbit_session(interactive: bool = False, profile_dir: str | None = N
                 page.wait_for_timeout(1000)
 
                 current_url = page.url.lower()
+                is_on_auth_page = any(kw in current_url for kw in ["/login", "/register", "/signin", "/signup"])
 
-                # Di mode interaktif, selama masih di halaman login/register, JANGAN keluar
-                if interactive and ("login" in current_url or "register" in current_url) and not captured_auth["header"]:
+                # PENTING: Pada mode interaktif, JANGAN tangkap atau tutup jika pengguna masih
+                # berada di halaman login/register. Biarkan pengguna menyelesaikan pengisian form & OTP.
+                if interactive and is_on_auth_page:
                     continue
 
-                # Jika pengguna sudah melewati halaman login, periksa localStorage untuk access token
-                if not captured_auth["header"]:
+                # Pengguna sudah berhasil login dan melewati halaman login
+                found_token = None
+                found_source = None
+
+                # 1. Periksa Cookies browser (Stockbit menyimpan access token di sb_social_access_token)
+                try:
+                    for cookie in context.cookies():
+                        c_val = cookie.get("value", "")
+                        c_name = cookie.get("name", "")
+                        if c_name == "sb_social_access_token" or (c_val and "eyj" in c_val.lower()):
+                            valid, _ = is_jwt_active(c_val)
+                            if valid:
+                                found_token = c_val
+                                found_source = f"Cookie {c_name}"
+                                break
+                except Exception:
+                    pass
+
+                # 2. Periksa localStorage dan sessionStorage jika belum ditemukan dari cookies
+                if not found_token:
                     try:
                         tokens = page.evaluate(r"""() => {
                             const res = [];
-                            for (let i = 0; i < localStorage.length; i++) {
-                                const val = localStorage.getItem(localStorage.key(i));
-                                if (val && typeof val === 'string' && val.includes('eyJ')) {
-                                    const matches = val.match(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g);
-                                    if (matches) res.push(...matches);
+                            const scan = (store) => {
+                                for (let i = 0; i < store.length; i++) {
+                                    const val = store.getItem(store.key(i));
+                                    if (val && typeof val === 'string' && val.includes('eyJ')) {
+                                        const matches = val.match(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g);
+                                        if (matches) res.push(...matches);
+                                    }
                                 }
-                            }
+                            };
+                            try { scan(localStorage); } catch (_) {}
+                            try { scan(sessionStorage); } catch (_) {}
                             return res;
                         }""")
                         if isinstance(tokens, list):
                             for t in tokens:
-                                if check_candidate(t, source="localStorage"):
+                                valid, _ = is_jwt_active(t)
+                                if valid:
+                                    found_token = t
+                                    found_source = "Browser Storage"
                                     break
                     except Exception:
                         pass
 
-                # Jika sudah login dan bukan di halaman login, kunjungi halaman saham agar API call terpicu
-                if not captured_auth["header"] and ("login" not in current_url and "register" not in current_url):
-                    if f"/symbol/{ticker}".lower() not in current_url:
-                        try:
-                            page.goto(f"https://stockbit.com/symbol/{ticker}", wait_until="domcontentloaded", timeout=30000)
-                        except Exception:
-                            pass
+                if found_token:
+                    if interactive:
+                        print(f"[SYNC] Login berhasil terdeteksi dari {found_source}!")
+                        print("[SYNC] Memberikan jeda 3 detik agar sesi tersimpan sempurna di browser...")
+                        page.wait_for_timeout(3000)
+                    check_candidate(found_token, source=found_source)
+                    break
+
         finally:
             context.close()
 
@@ -235,6 +275,11 @@ def main() -> None:
         help="Open visible browser GUI to log in manually (supports 2FA/OTP/CAPTCHA)",
     )
     parser.add_argument(
+        "--reset",
+        action="store_true",
+        help="Clear old session cookies before opening browser for a fresh login",
+    )
+    parser.add_argument(
         "--profile-dir",
         default=None,
         help="Persistent browser user data directory (default: ~/.stockbit_session)",
@@ -250,6 +295,7 @@ def main() -> None:
         interactive=args.interactive,
         profile_dir=args.profile_dir,
         ticker=args.ticker,
+        reset=args.reset,
     )
     if not token:
         sys.exit(1)

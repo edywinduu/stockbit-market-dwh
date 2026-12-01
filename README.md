@@ -1,25 +1,25 @@
-# Stockbit Market Data Capture & Data Warehouse (`UAS_SAHAM`)
+# Stockbit Broksum Data Capture & Data Warehouse (`UAS_SAHAM`)
 
-Sistem pipeline data otomatis untuk menarik data *Order Book* dan *Broker Summary* saham Bursa Efek Indonesia (BEI) ke lapisan *Staging*, memprosesnya melalui ETL menjadi skema bintang *Data Warehouse*, serta memantaunya lewat dashboard web. Proyek ini menggabungkan **Persistent Session & Token Synchronization** di host dengan **Direct HTTP Ingestion** berkecepatan tinggi di container sehingga bebas dari kegagalan CAPTCHA/2FA headless dan kedaluwarsa token JWT 24 jam.
+Sistem pipeline data otomatis untuk menarik data **Broker Summary (Broksum)** di seluruh emiten aktif Bursa Efek Indonesia (BEI, ~951 ticker) ke lapisan *Staging*, memprosesnya melalui ETL menjadi *Data Warehouse* (`dwh` Star Schema dan `public.fact_broksum`), serta memantaunya lewat dashboard web. Proyek ini menggabungkan **Persistent Session & Token Synchronization** di host dengan **Direct HTTP Ingestion** yang tangguh (checkpointing, exponential backoff, jitter throttling, dan idempotent upsert) di container.
 
 ---
 
 ## Fitur Utama
 
-- **Automated Data Capture & Scheduler:** Penjadwalan otomatis di hari kerja bursa untuk menangkap snapshot *Order Book* (15:45 WIB) dan *Broker Summary* (16:15 WIB) melalui Direct HTTP Request yang cepat.
-- **Persistent Session & Token Synchronization:** Menggunakan skrip Playwright di mesin host (`capture/sync_session.py`) dengan profil persisten (`~/.stockbit_session`) untuk menangani login/2FA sekali lewat GUI (`--interactive`) dan menyinkronkan token sesi JWT terbaru secara otomatis ke tabel `staging.cfg_auth`.
-- **Two-Layer Architecture (Staging & Star Schema DWH):** Memisahkan data mentah (*raw*) di schema `staging` dari data analitik bersih yang terstruktur (`dim_date`, `dim_stock`, `dim_broker`, `fact_broker_summary`, `fact_orderbook`, `v_orderbook_summary`) di schema `dwh`.
-- **SQL-Based ETL Pipeline:** Transformasi data mentah menjadi fakta dan dimensi yang dapat dijalankan sekali klik dari antarmuka web maupun secara manual.
-- **Web Monitoring Dashboard:** Dashboard berbasis Express.js untuk memantau log eksekusi capture, memeriksa data mentah di staging, memicu ETL, dan meninjau ringkasan Data Warehouse.
+- **Full-IDX Master Ticker Sync (`~951+` Emiten):** Sinkronisasi daftar seluruh emiten aktif BEI ke tabel `staging.ref_ticker` melalui `python -m capture.sync_tickers` (remote CSV dengan cache/fallback lokal `database/data/idx_tickers.csv`).
+- **Two-Job Broksum Pipeline (Backfill & Daily EOD):** Mendukung penarikan historis terstruktur (`--mode backfill --days <X>` atau rentang `--start-date`/`--end-date`) dan penarikan harian otomatis setiap hari kerja bursa pukul **16:15 WIB** (`--mode daily`), otomatis melewati akhir pekan dan hari libur di `staging.ref_holiday` *(rutinitas Order Book diparkir/tidak dijadwalkan)*.
+- **Resilient, Checkpointed & Worker-Ready Fetcher:** Unit fetcher stateless (`capture/broksum_worker.py`) dilengkapi checkpoint resumable pada `staging.capture_log`, jitter acak (`0.5s–1.5s`), exponential backoff (`5s → 15s → 30s`) untuk HTTP `429`/`5xx`, re-fetch token `401`, serta upsert idempoten `ON CONFLICT DO UPDATE`.
+- **Persistent Session & Token Synchronization:** Skrip Playwright di host (`capture/sync_session.py`) memakai profil persisten (`~/.stockbit_session`) untuk login/OTP/2FA sekali lewat GUI (`--interactive`) dan menyinkronkan *Access Token* JWT aktif ke `staging.cfg_auth`.
+- **SQL ETL & Web Monitoring Dashboard:** Pipeline SQL (`05_sync_dim_date` s/d `20_load_fact_broksum`) yang dipicu lewat dashboard Express.js untuk mengisi `dwh.dim_*`, `dwh.fact_broker_summary`, dan `public.fact_broksum`.
 
 ---
 
 ## Tech Stack
 
-- **Data Capture & Scheduler (Container):** Python 3.11 (`requests`, `psycopg2-binary`, `schedule`, `python-dotenv`)
+- **Data Capture & Scheduler (Container):** Python 3.11 (`requests`, `psycopg2-binary`, `schedule`, `python-dotenv`, `zoneinfo`)
 - **Host Session Sync:** Python 3.12 (`.venv` Windows native, terisolasi dari MSYS2) + Playwright (`launch_persistent_context`)
-- **Database & DWH:** PostgreSQL 16 (`staging` & `dwh` schemas, termasuk `staging.cfg_auth`)
-- **Web Dashboard:** Node.js, Express.js, EJS
+- **Database & DWH:** PostgreSQL 16 (schema `staging`, `dwh`, dan `public.fact_broksum`)
+- **Web Dashboard:** Node.js, Express.js, EJS, DataTables
 - **Infrastructure:** Docker & Docker Compose
 
 ---
@@ -40,7 +40,7 @@ Sistem pipeline data otomatis untuk menarik data *Order Book* dan *Broker Summar
    cd UAS_SAHAM
    ```
 
-2. Buat atau sesuaikan file `.env` di root proyek:
+2. Buat atau sesuaikan file `.env` di root proyek (mengacu pada `.env.example`):
    ```env
    DB_HOST=db
    DB_PORT=5432
@@ -52,7 +52,7 @@ Sistem pipeline data otomatis untuk menarik data *Order Book* dan *Broker Summar
    STOCKBIT_TOKEN=
    ```
 
-3. Buat virtual environment `.venv` dengan Python 3.12 native (menghindari bentrok MSYS2) dan instal dependensi host:
+3. Buat virtual environment `.venv` dengan Python 3.12 native dan instal dependensi host:
    ```powershell
    py -3.12 -m venv .venv
    .\.venv\Scripts\python -m pip install --upgrade pip
@@ -67,12 +67,17 @@ Sistem pipeline data otomatis untuk menarik data *Order Book* dan *Broker Summar
    docker compose up -d --build
    ```
 
-2. Lakukan login interaktif sekali di host (mendukung 2FA/OTP/CAPTCHA) agar sesi browser tersimpan dan token aktif tersinkronisasi ke `staging.cfg_auth`:
+2. Sinkronkan daftar seluruh ticker aktif BEI ke `staging.ref_ticker`:
+   ```bash
+   docker compose exec capture python -m capture.sync_tickers
+   ```
+
+3. Lakukan login interaktif sekali di host (mendukung 2FA/OTP/CAPTCHA) agar sesi browser tersimpan dan *Access Token* tersinkronisasi ke `staging.cfg_auth`:
    ```powershell
    .\.venv\Scripts\python -m capture.sync_session --interactive
    ```
 
-3. Akses Web Dashboard di browser melalui:
+4. Akses Web Dashboard di browser melalui:
    ```text
    http://localhost:3000
    ```
@@ -84,38 +89,46 @@ Sistem pipeline data otomatis untuk menarik data *Order Book* dan *Broker Summar
 ### Cara Penggunaan (CLI)
 
 ```powershell
-# Sinkronisasi ulang token JWT secara headless di host menggunakan sesi tersimpan
+# 1. Sinkronisasi ulang token JWT secara headless di host menggunakan sesi tersimpan
 .\.venv\Scripts\python -m capture.sync_session
-# (atau via wrapper)
-.\.venv\Scripts\python scripts\sync_auth.py
 
-# Tarik Order Book untuk satu emiten (menggunakan token dari staging.cfg_auth)
-docker compose exec capture python -m capture.main orderbook --ticker BBCA --trigger MANUAL
+# 2. Sinkronkan daftar master emiten BEI (remote dengan fallback CSV lokal)
+docker compose exec capture python -m capture.sync_tickers
 
-# Tarik Broker Summary untuk semua emiten aktif
-docker compose exec capture python -m capture.main broksum --trigger MANUAL
+# 3. Job 1 — Historical Backfill Broksum (misal 5 hari bursa terakhir, resumable)
+docker compose exec capture python -m capture.main broksum --mode backfill --days 5
+# Atau rentang tanggal tertentu / satu ticker uji / paksa timpa checkpoint (--force):
+docker compose exec capture python -m capture.main broksum --mode backfill --start-date 2026-11-16 --end-date 2026-11-20 --ticker BBCA --force
+
+# 4. Job 2 — Daily EOD Broksum (dijalankan otomatis tiap Senin-Jumat 16:15 WIB)
+docker compose exec capture python -m capture.main broksum --mode daily
 ```
 
 ### Struktur Direktori
 
 ```text
 UAS_SAHAM/
-├── .venv/                    # Virtual environment Python 3.12 native di host (diabaikan git)
-├── capture/                  # Worker Python, scheduler, & session sync
-│   ├── main.py               # Direct HTTP capture engine (baca token dari staging.cfg_auth)
-│   ├── scheduler.py          # Penjadwal harian (15:45 Orderbook & 16:15 Broksum)
-│   ├── sync_session.py       # Playwright persistent session sync (--interactive / headless)
-│   └── db.py                 # Helper koneksi & query PostgreSQL
-├── database/                 # Skrip inisialisasi DDL, seed, & pipeline ETL
+├── .venv/                         # Virtual environment Python 3.12 native di host (diabaikan git)
+├── capture/                       # Worker Python, scheduler, & session sync
+│   ├── broksum_worker.py          # Stateless single-unit Broksum fetcher (backoff, jitter, checkpoint)
+│   ├── main.py                    # Two-job CLI (backfill & daily EOD; orderbook diparkir)
+│   ├── scheduler.py               # Penjadwal Daily EOD Broksum (Senin-Jumat 16:15 WIB)
+│   ├── sync_tickers.py            # Sinkronisasi master ticker BEI ke staging.ref_ticker
+│   ├── sync_session.py            # Playwright persistent session sync (--interactive / headless)
+│   └── db.py                      # Helper koneksi & query PostgreSQL
+├── database/                      # Skrip inisialisasi DDL, seed, data, & pipeline ETL
+│   ├── data/
+│   │   └── idx_tickers.csv        # Cache/fallback lokal daftar emiten BEI
 │   ├── schema/
-│   │   └── 01_cfg_auth.sql   # DDL persisten untuk staging.cfg_auth
-│   ├── 01_staging.sql        # Skema staging (cfg_stock, cfg_auth, ref_holiday, *_raw, logs)
-│   ├── 02_dwh.sql            # Skema Star Schema DWH & view v_orderbook_summary
-│   ├── 03_seed.sql           # Data awal saham, kalender 2026, libur bursa, & broker
-│   └── etl/                  # Skrip SQL transformasi Staging -> DWH
-├── web/                      # Aplikasi Web Dashboard (Node.js + Express + EJS)
-├── scripts/                  # Skrip pembantu eksekusi worker & wrapper sync_auth.py
-└── docker-compose.yml        # Orkestrasi container db, capture, & web
+│   │   ├── 01_cfg_auth.sql        # DDL persisten untuk staging.cfg_auth
+│   │   └── 02_broksum_pipeline.sql# DDL ref_ticker, checkpoint capture_log, & public.fact_broksum
+│   ├── 01_staging.sql             # Skema staging lengkap
+│   ├── 02_dwh.sql                 # Skema Star Schema DWH & view v_orderbook_summary
+│   ├── 03_seed.sql                # Data awal saham, kalender 2026-2027, libur bursa, & broker
+│   └── etl/                       # Pipeline SQL transformasi Staging -> DWH & public.fact_broksum
+├── web/                           # Aplikasi Web Dashboard (Node.js + Express + EJS)
+├── scripts/                       # Skrip pembantu eksekusi worker & wrapper sync_auth.py
+└── docker-compose.yml             # Orkestrasi container db, capture, & web
 ```
 
 ---

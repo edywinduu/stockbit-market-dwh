@@ -147,6 +147,7 @@ def _request_broksum_with_resilience(
     trade_date: date,
     auth_header: str,
     session: requests.Session | None = None,
+    market_board: str = "MARKET_BOARD_REGULER",
 ) -> tuple[requests.Response, str]:
     """
     Request Stockbit Broker Summary for an explicit trade_date with:
@@ -159,7 +160,7 @@ def _request_broksum_with_resilience(
         "from": date_str,
         "to": date_str,
         "transaction_type": "TRANSACTION_TYPE_NET",
-        "market_board": "MARKET_BOARD_REGULER",
+        "market_board": market_board,
         "investor_type": "INVESTOR_TYPE_ALL",
         "limit": 25,
     }
@@ -198,6 +199,11 @@ def _request_broksum_with_resilience(
         except requests.HTTPError as e:
             last_exc = e
             status_code = e.response.status_code if e.response is not None else 0
+            if status_code == 402:
+                raise RuntimeError(
+                    f"402 Payment Required: Fitur Broker Summary untuk saham {ticker} "
+                    f"terkunci Paywall Stockbit (Memerlukan akun Stockbit Pro / Stockbit Sekuritas)."
+                ) from e
             if status_code not in (429,) and not (500 <= status_code < 600):
                 raise
         except requests.RequestException as e:
@@ -213,6 +219,18 @@ def _request_broksum_with_resilience(
             raise
 
     raise last_exc if last_exc else RuntimeError(f"Failed fetching broksum for {ticker} ({date_str})")
+
+
+def _normalize_market_board(board_param: str) -> str:
+    """Normalize Stockbit market_board query parameter into concise display/storage label."""
+    mapping = {
+        "MARKET_BOARD_REGULER": "REGULER",
+        "MARKET_BOARD_NEGO": "NEGO",
+        "MARKET_BOARD_TUNAI": "TUNAI",
+        "MARKET_BOARD_ALL": "ALL",
+    }
+    key = (board_param or "").strip().upper()
+    return mapping.get(key, key.replace("MARKET_BOARD_", "") or "REGULER")
 
 
 def _parse_broksum_records(raw_json: dict) -> dict[str, dict[str, str]]:
@@ -233,6 +251,7 @@ def _parse_broksum_records(raw_json: dict) -> dict[str, dict[str, str]]:
             "sell_lot": "0",
             "sell_val": "0",
             "sell_avg": "0",
+            "broker_type": (b.get("type") or "").strip(),
         }
 
     for s in brokers_sell:
@@ -242,6 +261,7 @@ def _parse_broksum_records(raw_json: dict) -> dict[str, dict[str, str]]:
         slot_clean = str(abs(float(s.get("slot") or 0)))
         sval_clean = str(abs(float(s.get("sval") or 0)))
         savg_clean = str(s.get("netbs_sell_avg_price", "0"))
+        broker_type = (s.get("type") or "").strip()
 
         if code not in records:
             records[code] = {
@@ -251,11 +271,14 @@ def _parse_broksum_records(raw_json: dict) -> dict[str, dict[str, str]]:
                 "sell_lot": slot_clean,
                 "sell_val": sval_clean,
                 "sell_avg": savg_clean,
+                "broker_type": broker_type,
             }
         else:
             records[code]["sell_lot"] = slot_clean
             records[code]["sell_val"] = sval_clean
             records[code]["sell_avg"] = savg_clean
+            if not records[code].get("broker_type") and broker_type:
+                records[code]["broker_type"] = broker_type
 
     return records
 
@@ -269,6 +292,7 @@ def fetch_and_store_broksum(
     trigger: str = "MANUAL",
     job_type: str = "broksum",
     session: requests.Session | None = None,
+    market_board: str = "MARKET_BOARD_REGULER",
 ) -> dict:
     """
     Stateless single-unit Broksum fetcher for (ticker, trade_date).
@@ -278,6 +302,7 @@ def fetch_and_store_broksum(
     date_str = trade_date.strftime("%Y-%m-%d")
     started_at = datetime.now()
     active_auth = _normalize_bearer(auth_header)
+    board_label = _normalize_market_board(market_board)
 
     conn = get_db()
     capture_id: int | None = None
@@ -310,6 +335,7 @@ def fetch_and_store_broksum(
             trade_date=trade_date,
             auth_header=active_auth,
             session=session,
+            market_board=market_board,
         )
         raw_json = res.json()
         records = _parse_broksum_records(raw_json)
@@ -327,6 +353,8 @@ def fetch_and_store_broksum(
                     item["sell_lot"],
                     item["sell_val"],
                     item["sell_avg"],
+                    item.get("broker_type") or None,
+                    board_label,
                 )
                 for broker_code, item in records.items()
             ]
@@ -338,6 +366,7 @@ def fetch_and_store_broksum(
                       capture_id, ticker, trade_date, broker_code,
                       buy_lot_raw, buy_val_raw, buy_avg_raw,
                       sell_lot_raw, sell_val_raw, sell_avg_raw,
+                      broker_type_raw, market_board,
                       is_processed, updated_at
                     )
                     VALUES %s
@@ -349,11 +378,13 @@ def fetch_and_store_broksum(
                           sell_lot_raw = EXCLUDED.sell_lot_raw,
                           sell_val_raw = EXCLUDED.sell_val_raw,
                           sell_avg_raw = EXCLUDED.sell_avg_raw,
+                          broker_type_raw = COALESCE(EXCLUDED.broker_type_raw, staging.broksum_raw.broker_type_raw),
+                          market_board = EXCLUDED.market_board,
                           is_processed = FALSE,
                           updated_at = NOW();
                     """,
                     rows,
-                    template="(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE, NOW())",
+                    template="(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE, NOW())",
                     page_size=200,
                 )
             conn.commit()

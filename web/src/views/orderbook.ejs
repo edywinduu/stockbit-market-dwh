@@ -1,42 +1,177 @@
-<h2 class="mb-3">Order Book (Staging)</h2>
+<%
+  const fmtInt = (val) => Math.round(Number(val) || 0).toLocaleString('id-ID');
+  const fmtPct = (val) => (Number(val) || 0).toLocaleString('id-ID', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 
-<form class="row g-2 mb-3" method="GET" action="/orderbook">
+  const timeRangeText = summary.min_time
+    ? (summary.min_time === summary.max_time
+        ? `${summary.max_time} WIB`
+        : `${summary.min_time} s/d ${summary.max_time} WIB`)
+    : '-';
+
+  const showDepthStrip = depth && depth.snap_ticker_count === 1;
+  let spread = null;
+  let spreadPct = null;
+  if (showDepthStrip && depth.best_bid > 0 && depth.best_offer > 0) {
+    spread = depth.best_offer - depth.best_bid;
+    spreadPct = (spread / depth.best_bid) * 100;
+  }
+%>
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <h2 class="mb-0">Order Book (Staging)</h2>
+  <div class="d-flex gap-2">
+    <span class="badge bg-light text-dark border">1 Lot = 100 Lembar</span>
+    <span class="badge bg-light text-dark border">Maks. 300 baris terbaru ditampilkan</span>
+  </div>
+</div>
+
+<form class="row g-2 mb-3 align-items-center" method="GET" action="/orderbook">
   <div class="col-auto">
-    <input type="text" name="ticker" class="form-control" placeholder="Ticker (mis. BBCA)" value="<%= filter.ticker %>" />
+    <input type="text" name="ticker" class="form-control text-uppercase" placeholder="Ticker (mis. BBCA)" value="<%= filter.ticker %>" />
   </div>
   <div class="col-auto">
     <input type="date" name="date" class="form-control" value="<%= filter.date %>" />
   </div>
   <div class="col-auto">
     <button type="submit" class="btn btn-secondary">Filter</button>
+    <% if (filter.ticker || filter.date) { %>
+      <a href="/orderbook" class="btn btn-outline-secondary ms-1">Reset</a>
+    <% } %>
   </div>
 </form>
 
-<table class="table table-striped table-sm datatable">
-  <thead>
-    <tr>
-      <th>Waktu</th>
-      <th>Ticker</th>
-      <th>Side</th>
-      <th>Level</th>
-      <th>Harga (Raw)</th>
-      <th>Lot (Raw)</th>
-      <th>Freq (Raw)</th>
-      <th>Diproses</th>
-    </tr>
-  </thead>
-  <tbody>
-    <% rows.forEach(r => { %>
-      <tr>
-        <td><%= new Date(r.captured_at).toLocaleString('id-ID') %></td>
-        <td><%= r.ticker %></td>
-        <td><%= r.side %></td>
-        <td><%= r.level %></td>
-        <td><%= r.price_raw %></td>
-        <td><%= r.lot_raw %></td>
-        <td><%= r.freq_raw %></td>
-        <td><%= r.processed ? 'Ya' : 'Belum' %></td>
-      </tr>
-    <% }) %>
-  </tbody>
-</table>
+<!-- Kartu Ringkasan Data Staging -->
+<div class="row g-3 mb-4">
+  <div class="col-md-3 col-sm-6">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="text-muted small mb-1">Total Baris</div>
+        <h4 class="fw-bold mb-0"><%= fmtInt(summary.total_rows) %></h4>
+        <% if (summary.total_rows > rows.length) { %>
+          <small class="text-muted">Menampilkan <%= fmtInt(rows.length) %> dari <%= fmtInt(summary.total_rows) %> baris</small>
+        <% } %>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3 col-sm-6">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="text-muted small mb-1">Total Emiten Unik</div>
+        <h4 class="fw-bold mb-0 text-primary"><%= fmtInt(summary.unique_tickers) %></h4>
+        <small class="text-muted">Ticker</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3 col-sm-6">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="text-muted small mb-1">Snapshot Terakhir / Rentang Waktu</div>
+        <h6 class="fw-bold mb-0 mt-1"><%= timeRangeText %></h6>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3 col-sm-6">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="text-muted small mb-1">Status Diproses (ETL)</div>
+        <div class="fw-bold mt-1">
+          <span class="text-success">Sudah: <%= fmtInt(summary.processed_count) %></span>
+          <span class="text-muted mx-1">|</span>
+          <span class="text-warning">Belum: <%= fmtInt(summary.unprocessed_count) %></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<% if (showDepthStrip) { %>
+  <!-- Ringkasan Depth Snapshot Terakhir (Emiten Tunggal) -->
+  <div class="card shadow-sm border-0 mb-4 bg-white">
+    <div class="card-body py-3">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+        <div>
+          <span class="text-muted small d-block">Depth Snapshot Terakhir</span>
+          <strong class="fs-5"><%= depth.snap_ticker %></strong>
+        </div>
+        <div>
+          <span class="text-muted small d-block">Best Bid / Best Offer</span>
+          <strong>
+            <span class="text-success">Rp <%= fmtInt(depth.best_bid) %></span>
+            <span class="text-muted mx-1">/</span>
+            <span class="text-danger">Rp <%= fmtInt(depth.best_offer) %></span>
+          </strong>
+        </div>
+        <div>
+          <span class="text-muted small d-block">Spread (Offer Lv 1 - Bid Lv 1)</span>
+          <% if (spread !== null) { %>
+            <strong>Rp <%= fmtInt(spread) %> <small class="text-muted">(<%= fmtPct(spreadPct) %>%)</small></strong>
+          <% } else { %>
+            <strong>-</strong>
+          <% } %>
+        </div>
+        <div>
+          <span class="text-muted small d-block">Total Bid (Lv 1–10)</span>
+          <strong class="text-success"><%= fmtInt(depth.total_bid_lot) %> lot</strong>
+          <small class="text-muted d-block">Rp <%= fmtInt(depth.total_bid_val) %></small>
+        </div>
+        <div>
+          <span class="text-muted small d-block">Total Offer (Lv 1–10)</span>
+          <strong class="text-danger"><%= fmtInt(depth.total_offer_lot) %> lot</strong>
+          <small class="text-muted d-block">Rp <%= fmtInt(depth.total_offer_val) %></small>
+        </div>
+      </div>
+    </div>
+  </div>
+<% } %>
+
+<div class="card shadow-sm border-0">
+  <div class="card-body">
+    <div class="table-responsive">
+      <table class="table table-striped table-hover table-sm align-middle datatable">
+        <thead class="table-light">
+          <tr>
+            <th>Waktu (WIB)</th>
+            <th>Ticker</th>
+            <th>Side</th>
+            <th class="text-center">Level</th>
+            <th class="text-end">Harga</th>
+            <th class="text-end">Lot</th>
+            <th class="text-end">Nilai (Rp)</th>
+            <th class="text-end">Freq</th>
+            <th>Diproses</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% rows.forEach(r => { %>
+            <tr>
+              <td class="small text-nowrap" data-order="<%= r.captured_at_sort %>"><%= r.captured_at %></td>
+              <td><strong><%= r.ticker %></strong></td>
+              <td data-order="<%= r.side %>">
+                <% if (r.side === 'B') { %>
+                  <span class="badge bg-success">BID</span>
+                <% } else { %>
+                  <span class="badge bg-danger">OFFER</span>
+                <% } %>
+              </td>
+              <td class="text-center" data-order="<%= r.level %>"><%= r.level %></td>
+              <td class="text-end text-nowrap" data-order="<%= r.price %>"><%= fmtInt(r.price) %></td>
+              <td class="text-end text-nowrap" data-order="<%= r.lot %>" title="<%= fmtInt(r.volume_shares) %> lembar (1 lot = 100 lembar)"><%= fmtInt(r.lot) %></td>
+              <td class="text-end text-nowrap" data-order="<%= r.est_value %>"><%= fmtInt(r.est_value) %></td>
+              <td class="text-end text-nowrap" data-order="<%= r.freq %>"><%= fmtInt(r.freq) %></td>
+              <td>
+                <% if (r.processed) { %>
+                  <span class="badge bg-success">Ya</span>
+                <% } else { %>
+                  <span class="badge bg-secondary">Belum</span>
+                <% } %>
+              </td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>

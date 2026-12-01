@@ -1,6 +1,7 @@
 from datetime import datetime
 import os
 import sys
+import threading
 import time
 from zoneinfo import ZoneInfo
 
@@ -8,6 +9,7 @@ import schedule
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from capture.main import capture_orderbook, get_active_tickers, get_auth_header, run_broksum_daily
+from capture.queue_worker import start_queue_worker_loop
 
 WIB_TZ = ZoneInfo("Asia/Jakarta")
 
@@ -48,6 +50,17 @@ if __name__ == "__main__":
         f"Scheduled ONLY Daily EOD Broksum Mon-Fri at 16:15 WIB | "
         f"Active tickers: {active_count} | Auth: {'OK' if token else 'MISSING'}"
     )
+
+    # Start asynchronous queue listener for web manual triggers and on-demand jobs
+    worker_thread = threading.Thread(
+        target=start_queue_worker_loop,
+        kwargs={"poll_interval": 2.0},
+        daemon=True,
+        name="CaptureQueueWorker",
+    )
+    worker_thread.start()
+    print(f"[{now_wib}] CaptureQueueWorker thread started. Listening for staging.job_queue triggers...")
+
     while True:
         schedule.run_pending()
         time.sleep(1)

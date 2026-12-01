@@ -92,6 +92,7 @@ def _execute_broksum_batch(
     force: bool = False,
     trigger: str = "MANUAL",
     mode_label: str = "daily",
+    progress_callback: callable = None,
 ) -> dict[str, int]:
     summary = {"SUCCESS": 0, "SKIPPED": 0, "FAILED": 0}
     if not trading_dates or not tickers:
@@ -105,6 +106,7 @@ def _execute_broksum_batch(
         f"{len(tickers)} active ticker(s) = {total_units} unit(s) | force={force}"
     )
 
+    processed_units = 0
     with requests.Session() as session:
         for trade_date in trading_dates:
             for idx, ticker in enumerate(tickers, start=1):
@@ -120,6 +122,19 @@ def _execute_broksum_batch(
                 auth_header = result.get("auth_header") or auth_header
                 status = result["status"]
                 summary[status] = summary.get(status, 0) + 1
+                processed_units += 1
+
+                if progress_callback:
+                    try:
+                        progress_callback(
+                            processed=processed_units,
+                            total=total_units,
+                            success=summary["SUCCESS"],
+                            skipped=summary["SKIPPED"],
+                            failed=summary["FAILED"],
+                        )
+                    except Exception as cb_err:
+                        print(f"[WARN] Progress callback error: {cb_err}")
 
                 # Apply jitter throttling only after live HTTP calls
                 if status != "SKIPPED" and idx < len(tickers):
@@ -139,6 +154,7 @@ def run_broksum_backfill(
     ticker: str | None = None,
     force: bool = False,
     trigger: str = "MANUAL",
+    progress_callback: callable = None,
 ) -> dict[str, int]:
     trading_dates = get_backfill_trading_dates(days=days, start_date=start_date, end_date=end_date)
     tickers = [ticker.strip().upper()] if ticker else get_active_tickers()
@@ -148,6 +164,7 @@ def run_broksum_backfill(
         force=force,
         trigger=trigger,
         mode_label="backfill",
+        progress_callback=progress_callback,
     )
 
 
@@ -155,6 +172,7 @@ def run_broksum_daily(
     ticker: str | None = None,
     force: bool = False,
     trigger: str = "SCHEDULER",
+    progress_callback: callable = None,
 ) -> dict[str, int]:
     target_date = today_wib()
     holidays = get_holidays()
@@ -162,6 +180,11 @@ def run_broksum_daily(
     if not force and not is_trading_day(target_date, holidays):
         reason = "Weekend" if target_date.weekday() >= 5 else "Market Holiday"
         print(f"[SKIP] {target_date} is non-trading day ({reason}). Exiting daily broksum cleanly.")
+        if progress_callback:
+            try:
+                progress_callback(processed=1, total=1, success=0, skipped=1, failed=0)
+            except Exception:
+                pass
         return {"SUCCESS": 0, "SKIPPED": 1, "FAILED": 0}
 
     tickers = [ticker.strip().upper()] if ticker else get_active_tickers()
@@ -171,6 +194,7 @@ def run_broksum_daily(
         force=force,
         trigger=trigger,
         mode_label="daily",
+        progress_callback=progress_callback,
     )
 
 

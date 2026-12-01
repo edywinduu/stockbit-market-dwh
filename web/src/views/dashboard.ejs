@@ -1,53 +1,286 @@
-<h2 class="mb-3">Dashboard Staging &amp; ETL</h2>
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h2>Dashboard Staging &amp; ETL</h2>
+  <span class="badge bg-secondary p-2">Zona Waktu: Asia/Jakarta (WIB)</span>
+</div>
 
 <% if (flash) { %>
-  <div class="alert alert-info"><%= flash %></div>
+  <div class="alert alert-<%= typeof flashType !== 'undefined' ? flashType : 'info' %> alert-dismissible fade show" role="alert">
+    <%= flash %>
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+  </div>
 <% } %>
 
+<!-- Metrik Antrean & Pending -->
 <div class="row g-3 mb-4">
   <div class="col-md-4">
-    <div class="card">
+    <div class="card shadow-sm border-0">
       <div class="card-body">
-        <h6 class="text-muted">Order Book Belum Diproses</h6>
-        <h3><%= stats.pendingOrderbook %></h3>
+        <h6 class="text-muted mb-2">Order Book Belum Diproses</h6>
+        <h3 class="fw-bold mb-0 text-secondary"><%= stats.pendingOrderbook %></h3>
       </div>
     </div>
   </div>
   <div class="col-md-4">
-    <div class="card">
+    <div class="card shadow-sm border-0">
       <div class="card-body">
-        <h6 class="text-muted">Broksum Belum Diproses</h6>
-        <h3><%= stats.pendingBroksum %></h3>
+        <h6 class="text-muted mb-2">Broksum Belum Diproses</h6>
+        <h3 class="fw-bold mb-0 text-primary"><%= stats.pendingBroksum %></h3>
       </div>
     </div>
   </div>
   <div class="col-md-4">
-    <div class="card">
+    <div class="card shadow-sm border-0">
       <div class="card-body">
-        <h6 class="text-muted">Error Capture (7 Hari)</h6>
-        <h3><%= stats.errors7d %></h3>
+        <h6 class="text-muted mb-2">Error Capture (7 Hari)</h6>
+        <h3 class="fw-bold mb-0 <%= stats.errors7d > 0 ? 'text-danger' : 'text-success' %>"><%= stats.errors7d %></h3>
       </div>
     </div>
   </div>
 </div>
 
-<div class="card mb-4">
+<!-- KARTU TRIGGER CAPTURE PENUTUPAN BURSA (EOD BROKSUM) -->
+<div class="card shadow-sm border-primary mb-4">
+  <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center py-3">
+    <h5 class="mb-0 fw-bold">Capture Broksum Tutup Bursa</h5>
+    <div id="job-header-status">
+      <% if (activeJob) { %>
+        <span class="badge bg-warning text-dark px-3 py-2">
+          <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+          Sedang Berjalan (#<%= activeJob.job_id %>)
+        </span>
+      <% } else { %>
+        <span class="badge bg-success px-3 py-2">Worker Siap (Idle)</span>
+      <% } %>
+    </div>
+  </div>
+  <div class="card-body">
+    <!-- Live Progress Box (Tampil jika ada job aktif atau baru berjalan) -->
+    <div id="progress-container" class="<%= activeJob ? '' : 'd-none' %> mb-4 p-3 bg-light rounded border">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <strong id="progress-label" class="text-primary">
+          <% if (activeJob) { %>
+            Memproses Job #<%= activeJob.job_id %>: <%= activeJob.ticker || 'Semua Saham (~951)' %> (<%= activeJob.status %>)
+          <% } else { %>
+            Memproses...
+          <% } %>
+        </strong>
+        <span id="progress-counts" class="badge bg-dark">
+          <% if (activeJob) { %>
+            <%= activeJob.processed || 0 %> / <%= activeJob.total_tickers || 0 %> Saham
+          <% } else { %>
+            0 / 0 Saham
+          <% } %>
+        </span>
+      </div>
+
+      <% 
+        const total = activeJob ? (activeJob.total_tickers || 1) : 1;
+        const current = activeJob ? (activeJob.processed || 0) : 0;
+        const pct = Math.min(100, Math.round((current / total) * 100));
+      %>
+      <div class="progress mb-2" style="height: 22px;">
+        <div id="progress-bar"
+             class="progress-bar progress-bar-striped progress-bar-animated bg-primary fw-bold"
+             role="progressbar"
+             style="width: <%= pct %>%;"
+             aria-valuenow="<%= pct %>" aria-valuemin="0" aria-valuemax="100">
+          <%= pct %>%
+        </div>
+      </div>
+
+      <div class="d-flex justify-content-between small text-muted">
+        <div>
+          <span class="text-success me-2">✔ Sukses: <b id="stat-success"><%= activeJob ? (activeJob.success_count || 0) : 0 %></b></span>
+          <span class="text-secondary me-2">⏭ Skip: <b id="stat-skipped"><%= activeJob ? (activeJob.skipped_count || 0) : 0 %></b></span>
+          <span class="text-danger">✖ Gagal: <b id="stat-failed"><%= activeJob ? (activeJob.failed_count || 0) : 0 %></b></span>
+        </div>
+        <div id="progress-hint" class="fst-italic">Pembaruan otomatis tiap 2 detik...</div>
+      </div>
+    </div>
+
+    <!-- Form Trigger -->
+    <form id="capture-form" action="/capture/broksum" method="POST">
+      <div class="row g-3 align-items-end">
+        <div class="col-md-5">
+          <label class="form-label fw-bold">Cakupan Saham:</label>
+          <div class="d-flex gap-3 mt-1">
+            <div class="form-check">
+              <input class="form-check-input" type="radio" name="scope" id="scope-all" value="ALL" checked onchange="toggleScope(this.value)">
+              <label class="form-check-label" for="scope-all">
+                Semua Saham (~951 Ticker)
+              </label>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="radio" name="scope" id="scope-single" value="SINGLE" onchange="toggleScope(this.value)">
+              <label class="form-check-label" for="scope-single">
+                1 Ticker Tertentu
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-md-3" id="ticker-input-col" style="display: none;">
+          <label for="ticker-input" class="form-label fw-bold">Kode Ticker:</label>
+          <input type="text" class="form-control text-uppercase" id="ticker-input" name="ticker" placeholder="misal: BBCA" maxlength="10">
+        </div>
+
+        <div class="col-md-4 ms-auto">
+          <button type="submit" id="btn-submit-capture" class="btn btn-success w-100 fw-bold shadow-sm py-2" <%= activeJob ? 'disabled' : '' %>>
+          Jalankan Capture
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Riwayat Antrean Capture Terakhir -->
+<div class="card shadow-sm border-0 mb-4">
+  <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+    <h5 class="mb-0 fw-bold">Riwayat Antrean Job Capture</h5>
+    <button class="btn btn-sm btn-outline-secondary" onclick="window.location.reload()">Refresh Halaman</button>
+  </div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th>Job ID</th>
+            <th>Jenis Pekerjaan</th>
+            <th>Ticker</th>
+            <th>Pemicu</th>
+            <th>Status</th>
+            <th>Progres (Sukses / Skip / Gagal)</th>
+            <th>Waktu Mulai</th>
+            <th>Waktu Selesai</th>
+          </tr>
+        </thead>
+        <tbody id="queue-table-body">
+          <% if (recentJobs && recentJobs.length > 0) { %>
+            <% recentJobs.forEach(job => { %>
+              <tr>
+                <td><strong>#<%= job.job_id %></strong></td>
+                <td><span class="badge bg-secondary"><%= job.job_type %></span></td>
+                <td><%= job.ticker || 'SEMUA (~' + (job.total_tickers || 951) + ')' %></td>
+                <td><%= job.triggered_by %></td>
+                <td>
+                  <% if (job.status === 'RUNNING') { %>
+                    <span class="badge bg-warning text-dark"><span class="spinner-border spinner-border-sm me-1"></span> RUNNING</span>
+                  <% } else if (job.status === 'COMPLETED') { %>
+                    <span class="badge bg-success">COMPLETED</span>
+                  <% } else if (job.status === 'FAILED') { %>
+                    <span class="badge bg-danger">FAILED</span>
+                  <% } else { %>
+                    <span class="badge bg-info text-dark">PENDING</span>
+                  <% } %>
+                </td>
+                <td>
+                  <%= job.processed || 0 %> / <%= job.total_tickers || 0 %>
+                  <small class="text-muted">(<%= job.success_count || 0 %> / <%= job.skipped_count || 0 %> / <%= job.failed_count || 0 %>)</small>
+                </td>
+                <td><%= job.started_at ? new Date(job.started_at).toLocaleString('id-ID') : '-' %></td>
+                <td><%= job.finished_at ? new Date(job.finished_at).toLocaleString('id-ID') : '-' %></td>
+              </tr>
+            <% }); %>
+          <% } else { %>
+            <tr>
+              <td colspan="8" class="text-center text-muted py-3">Belum ada antrean pekerjaan capture.</td>
+            </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Capture Terakhir di Log & Trigger ETL ke DWH -->
+<div class="card shadow-sm border-0 mb-4">
   <div class="card-body d-flex justify-content-between align-items-center">
     <div>
-      <h5 class="mb-1">Capture Terakhir</h5>
+      <h5 class="mb-1 fw-bold">Sinkronisasi Data Warehouse (ETL)</h5>
       <% if (stats.lastCapture) { %>
         <p class="mb-0 text-muted">
-          <%= stats.lastCapture.jenis %> (<%= stats.lastCapture.ticker || 'ALL' %>) —
-          <strong><%= stats.lastCapture.status %></strong> |
+          Capture Log Terakhir: <strong><%= stats.lastCapture.jenis %></strong> (<%= stats.lastCapture.ticker || 'ALL' %>) —
+          <span class="badge <%= stats.lastCapture.status === 'SUCCESS' ? 'bg-success' : 'bg-danger' %>"><%= stats.lastCapture.status %></span> |
           <%= stats.lastCapture.jumlah_baris %> baris |
           <%= new Date(stats.lastCapture.waktu_mulai).toLocaleString('id-ID') %>
         </p>
       <% } else { %>
-        <p class="mb-0 text-muted">Belum ada riwayat capture.</p>
+        <p class="mb-0 text-muted">Belum ada riwayat capture di staging.</p>
       <% } %>
     </div>
     <form action="/etl/run" method="POST">
-      <button type="submit" class="btn btn-primary">Kirim ke DWH (Jalankan ETL)</button>
+      <button type="submit" class="btn btn-primary px-4 fw-bold shadow-sm">
+        🔄 Kirim ke DWH (Jalankan ETL)
+      </button>
     </form>
   </div>
 </div>
+
+<script>
+  function toggleScope(scope) {
+    const tickerCol = document.getElementById('ticker-input-col');
+    const tickerInput = document.getElementById('ticker-input');
+    if (scope === 'SINGLE') {
+      tickerCol.style.display = 'block';
+      tickerInput.required = true;
+      tickerInput.focus();
+    } else {
+      tickerCol.style.display = 'none';
+      tickerInput.required = false;
+      tickerInput.value = '';
+    }
+  }
+
+  // Live polling status job capture setiap 2.5 detik jika job sedang aktif
+  let isPolling = <%= activeJob ? 'true' : 'false' %>;
+
+  function pollJobStatus() {
+    if (!isPolling) return;
+
+    fetch('/api/job-status')
+      .then(res => res.json())
+      .then(data => {
+        const active = data.activeJob;
+        const container = document.getElementById('progress-container');
+        const submitBtn = document.getElementById('btn-submit-capture');
+        const headerStatus = document.getElementById('job-header-status');
+
+        if (active) {
+          container.classList.remove('d-none');
+          submitBtn.disabled = true;
+          headerStatus.innerHTML = `<span class="badge bg-warning text-dark px-3 py-2"><span class="spinner-border spinner-border-sm me-1"></span> Sedang Berjalan (#${active.job_id})</span>`;
+
+          const total = active.total_tickers || 1;
+          const current = active.processed || 0;
+          const pct = Math.min(100, Math.round((current / total) * 100));
+
+          document.getElementById('progress-label').textContent = `Memproses Job #${active.job_id}: ${active.ticker || 'Semua Saham (~951)'} (${active.status})`;
+          document.getElementById('progress-counts').textContent = `${current} / ${total} Saham`;
+          
+          const bar = document.getElementById('progress-bar');
+          bar.style.width = pct + '%';
+          bar.setAttribute('aria-valuenow', pct);
+          bar.textContent = pct + '%';
+
+          document.getElementById('stat-success').textContent = active.success_count || 0;
+          document.getElementById('stat-skipped').textContent = active.skipped_count || 0;
+          document.getElementById('stat-failed').textContent = active.failed_count || 0;
+        } else {
+          // Job selesai
+          isPolling = false;
+          submitBtn.disabled = false;
+          headerStatus.innerHTML = `<span class="badge bg-success px-3 py-2">Worker Siap (Idle)</span>`;
+          document.getElementById('progress-hint').textContent = 'Pekerjaan selesai! Memuat ulang dalam 2 detik...';
+          setTimeout(() => {
+            window.location.reload();
+          }, 2000);
+        }
+      })
+      .catch(err => console.error('Polling error:', err));
+  }
+
+  if (isPolling) {
+    setInterval(pollJobStatus, 2500);
+  }
+</script>

@@ -94,10 +94,12 @@ CREATE TABLE staging.broksum_raw (
   buy_lot_raw   VARCHAR(30),
   buy_val_raw   VARCHAR(30),
   buy_avg_raw   VARCHAR(30),
-  sell_lot_raw  VARCHAR(30),
-  sell_val_raw  VARCHAR(30),
-  sell_avg_raw  VARCHAR(30),
-  is_processed  BOOLEAN DEFAULT FALSE,
-  updated_at    TIMESTAMP DEFAULT NOW(),
+  sell_lot_raw    VARCHAR(30),
+  sell_val_raw    VARCHAR(30),
+  sell_avg_raw    VARCHAR(30),
+  broker_type_raw VARCHAR(20),
+  market_board    VARCHAR(20) DEFAULT 'REGULER',
+  is_processed    BOOLEAN DEFAULT FALSE,
+  updated_at      TIMESTAMP DEFAULT NOW(),
   UNIQUE (ticker, trade_date, broker_code)
 );

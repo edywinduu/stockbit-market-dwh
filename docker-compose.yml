@@ -18,6 +18,8 @@ services:
       - ./database/03_seed.sql:/docker-entrypoint-initdb.d/03_seed.sql
       - ./database/schema/01_cfg_auth.sql:/docker-entrypoint-initdb.d/04_cfg_auth.sql
       - ./database/schema/02_broksum_pipeline.sql:/docker-entrypoint-initdb.d/05_broksum_pipeline.sql
+      - ./database/schema/03_job_queue.sql:/docker-entrypoint-initdb.d/06_job_queue.sql
+      - ./database/schema/04_broksum_enrichment.sql:/docker-entrypoint-initdb.d/07_broksum_enrichment.sql
     networks:
       - dwh_network
 

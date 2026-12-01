@@ -8,7 +8,7 @@ SELECT DISTINCT ON (TO_CHAR(r.captured_at, 'YYYYMMDD')::INT, s.stock_key, r.side
   r.side,
   r.level,
   staging.parse_numeric(r.price_raw)::NUMERIC(14,2),
-  staging.parse_numeric(r.lot_raw)::BIGINT,
+  (staging.parse_numeric(r.lot_raw) / 100)::BIGINT,
   staging.parse_numeric(r.freq_raw)::INT
 FROM staging.orderbook_raw r
 JOIN dwh.dim_date t ON t.date_key = TO_CHAR(r.captured_at, 'YYYYMMDD')::INT
