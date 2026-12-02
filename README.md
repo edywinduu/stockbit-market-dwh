@@ -1,4 +1,4 @@
-# Stockbit Market Data Direct Capture & Analytics (`UAS_SAHAM`)
+# Stockbit Market Data Direct Capture(`UAS_SAHAM`)
 
 Sistem pipeline data asinkron untuk menarik data **Broker Summary (Broksum)** dan **Order Book** emiten Bursa Efek Indonesia (BEI, ~951 ticker aktif) langsung (*Direct Capture* tanpa tahap ETL terpisah) ke tabel final PostgreSQL dengan **Async Worker Pool**, **Token-Bucket Rate Limiter**, **Resumable Checkpointing**, dan **Dashboard Web**.
 
